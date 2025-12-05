@@ -4,89 +4,138 @@ import csv
 import time
 from openai import OpenAI
 import random
+import base64
+from mimetypes import guess_type
 
 # ===== Config =====
 folder_path = "datasets/commercial_extracted"
-model = ["qwen3-vl:32b", "gemma3:27b", "llava:13b", "llama3.2-vision:90b", "llama4:16x17b"]
-csv_file = "_".join([m.replace(":", "_") for m in model]) + "_1summary_results.csv"
+# model_list = ["qwen3-vl:32b", "gemma3:27b", "llava:13b", "llama3.2-vision:90b", "llama4:16x17b", "qwen2.5vl:72b"]
+model_list = ["qwen2.5vl:72b", "gemma3:27b", "llava:13b", "llama3.2-vision:90b", "llama4:16x17b"]
+csv_file = "_".join([m.replace(":", "_") for m in model_list]) + "_1summary_results.csv"
 
 client = OpenAI(
     base_url="http://localhost:11434/v1",
     api_key="ollama"
 )
 
-def read_caption(file_path):
-    with open(file_path, 'r') as f:
-        return f.read()
+# ===============================
+# ------- CACHE DICTIONARIES ----
+# ===============================
+image_cache = {}
+text_cache = {}
+json_cache = {}
 
-def read_image(file_path):
-    with open(file_path, 'rb') as f:
-        return f.read()
+# ===============================
+# --------- LOADERS -------------
+# ===============================
 
-def read_reference_phases(file_path):
-    with open(file_path, 'r') as f:
-        full_json = json.load(f)
-    image_id = full_json.get('image_cluster_id', '')
-    contexts = full_json.get('image_context', {})
-    return "\n".join(contexts.get(image_id, []))
+def load_text(path):
+    """Cache .txt content"""
+    if path not in text_cache:
+        with open(path, "r") as f:
+            text_cache[path] = f.read()
+    return text_cache[path]
 
-# ===== Prepare CSV file =====
+def load_json_context(path):
+    """Cache contextual JSON content"""
+    if path not in json_cache:
+        with open(path, "r") as f:
+            d = json.load(f)
+        image_id = d.get("image_cluster_id", "")
+        contexts = d.get("image_context", {})
+        json_cache[path] = "\n".join(contexts.get(image_id, []))
+    return json_cache[path]
+
+def load_image_base64(path):
+    """Cache image base64 data URL"""
+    if path not in image_cache:
+        mime, _ = guess_type(path)
+        mime = mime or "application/octet-stream"
+        with open(path, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("utf-8")
+        image_cache[path] = f"data:{mime};base64,{b64}"
+    return image_cache[path]
+
+# ===============================
+# ------- PREPARE CSV -----------
+# ===============================
 write_header = not os.path.exists(csv_file)
 out = open(csv_file, "w", newline='', encoding="utf-8")
 writer = csv.writer(out)
 
 if write_header:
-    writer.writerow(["file_prefix","model","summary_length","caption_summary","error_message","response_time_seconds"])
+    writer.writerow(["file_prefix","model","length","caption_summary","error_message","response_time_seconds"])
 
-# ===== Find prefixes =====
+# ===============================
+# ------- FIND PREFIXES ---------
+# ===============================
 all_files = os.listdir(folder_path)
 prefixes = [os.path.splitext(f)[0] for f in all_files if f.endswith(".txt")]
 
-# ===== Randomly select 1000 samples =====
 num_samples = 1000
 if len(prefixes) > num_samples:
     prefixes = random.sample(prefixes, num_samples)
+
 print(f"Randomly selected {len(prefixes)} samples for processing.")
 
-# ===== Processing Loop =====
-for i, prefix in enumerate(prefixes, start=1):
-    txt = os.path.join(folder_path, prefix + ".txt")
-    jsn = os.path.join(folder_path, prefix + ".json")
-    img = os.path.join(folder_path, prefix + ".jpg")
-    if not (os.path.exists(txt) and os.path.exists(jsn) and os.path.exists(img)):
-        print(f"Skipping {prefix} because file missing.")
-        continue
+# ===============================
+# ------- PER-MODEL LOOP --------
+# ===============================
+for m in model_list:
+    print(f"\n====================")
+    print(f"🚀 Running model: {m}")
+    print(f"====================")
 
-    txt_content = read_caption(txt)
-    ref_text = read_reference_phases(jsn)
-    img_content = read_image(img)
+    for i, prefix in enumerate(prefixes, start=1):
 
-    for m in model:
-        for length in summary_lengths:
-            print(f"[{i}/{len(prefixes)}] Processing {prefix} | Model: {m} | Length: {length} words...")
-            summary, errmsg, rt = "", "", ""
+        txt_path = os.path.join(folder_path, prefix + ".txt")
+        json_path = os.path.join(folder_path, prefix + ".json")
+        img_path = os.path.join(folder_path, prefix + ".jpg")
 
-            try:
-                input_content = (
-                    "You are given two pieces of information about a biomedical figure:\n\n"
-                    f"1. Description:\n{txt_content}\n\n"
-                    f"2. Context:\n{ref_text}\n\n"
-                    f"Write a single short academic summary (~{length} words) starting with 'This figure'."
-                )
+        # missing files
+        if not (os.path.exists(txt_path) and os.path.exists(json_path) and os.path.exists(img_path)):
+            print(f"Skipping {prefix} because file missing.")
+            continue
 
-                start = time.perf_counter()
-                res = client.chat.completions.create(
-                    model=m,
-                    messages=[{"role":"user","content":input_content}]
-                )
-                rt = round(time.perf_counter() - start, 4)
-                summary = res.choices[0].message.content.strip()
+        # ======== LOAD CACHED CONTENT ========
+        txt_content = load_text(txt_path)
+        ref_text = load_json_context(json_path)
+        img_b64 = load_image_base64(img_path)
 
-            except Exception as e:
-                errmsg = str(e)
+        summary, errmsg, rt = "", "", ""
 
-            writer.writerow([prefix, m, length, summary, errmsg, rt])
-            out.flush()
+        try:
+            prompt = (
+                "You are provided with THREE sources of information regarding a biomedical figure: "
+                "an image, a descriptive text, and contextual background. "
+                "Your goal is to synthesize all available information into a concise, single-sentence academic summary. "
+                "The summary MUST start with 'This figure' and should not exceed 200 words. "
+                "Provide the summary as a continuous string without any line breaks.\n\n"
+                f"1. Description:\n{txt_content}\n\n"
+                f"2. Context:\n{ref_text}"
+            )
+
+            multimodal_content = [
+                {"type": "image_url", "image_url": {"url": img_b64}},
+                {"type": "text", "text": prompt}
+            ]
+
+            start = time.perf_counter()
+            res = client.chat.completions.create(
+                model=m,
+                messages=[{"role": "user", "content": multimodal_content}]
+            )
+            rt = round(time.perf_counter() - start, 4)
+
+            summary = res.choices[0].message.content.strip()
+            length = len(summary.split())
+
+        except Exception as e:
+            errmsg = str(e)
+            length = 0
+
+        writer.writerow([prefix, m, length, summary, errmsg, rt])
+        out.flush()
 
 out.close()
-print("🔥 Processing done! CSV saved.")
+print("🔥 Processing done with CACHE! CSV saved.")
