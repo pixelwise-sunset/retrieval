@@ -97,14 +97,13 @@ for m in model_list:
 
         try:
             prompt = (
-                # "You are provided with THREE sources of information regarding a biomedical figure: "
-                # "an image, a descriptive text, and contextual background. "
-                # "Your goal is to synthesize all available information into a concise, single-sentence academic summary. "
-                # "The summary MUST start with 'This figure' and should not exceed 200 words. "
-                # "Provide the summary as a continuous string without any line breaks.\n\n"
-                # f"1. Description:\n{txt_content}\n\n"
-                # f"2. Context:\n{ref_text}"
-                "can you see the image? describe it in one sentence."
+                "You are provided with THREE sources of information regarding a biomedical figure: "
+                "an image, a descriptive text, and contextual background. "
+                "Your goal is to synthesize all available information into a concise, single-sentence academic summary. "
+                "The summary MUST start with 'This figure' and should not exceed 200 words. "
+                "Provide the summary as a continuous string without any line breaks.\n\n"
+                f"Description:\n{txt_content}\n\n"
+                f"Context:\n{ref_text}"
             )
 
             start = time.perf_counter()
