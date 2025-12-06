@@ -7,8 +7,8 @@ import base64
 from ollama import chat
 
 # ===== Config =====
-folder_path = "datasets/commercial_extracted"
-model_list = ["gemma3:27b", "qwen2.5vl:72b", "llama3.2-vision:90b", "llama4:16x17b"]
+folder_path = "/data/liyuan/datasets/retrieval/commercial_extracted"
+model_list = ["llava:13b", "gemma3:27b", "qwen2.5vl:72b", "llama3.2-vision:90b", "llama4:16x17b"]
 csv_file = "profiling_test_5samples.csv"
 TEST_COUNT = 5
 
@@ -39,6 +39,11 @@ def load_json_context(path):
     contexts = d.get("image_context", {})
     json_cache[path] = "\n".join(contexts.get(image_id, []))
     return json_cache[path], None
+
+def encode_image(path):
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
 
 # ============== PREPARE CSV ==============
 out = open(csv_file, "w", newline='', encoding="utf-8")
@@ -73,7 +78,7 @@ for m in model_list:
         model=m,
         messages=[{"role": "user",
                     "content": "Warm up", 
-                    "images": ['/workspace/retrieval/datasets/commercial_extracted/filelist_commercial_batch_14_102-PMC3647279-5-jah3-2-e000078-g6.jpg']
+                    "images": [encode_image('/home/liyuan/projects/server_code/filelist_commercial_batch_14_102-PMC3647279-5-jah3-2-e000078-g6.jpg')]
                     }],
     )
     print("")
@@ -110,7 +115,7 @@ for m in model_list:
                 {
                     "role": "user",
                     "content": prompt,
-                    "images": [os.path.join(folder_path, prefix + ".jpg")]
+                    "images": [encode_image(os.path.join(folder_path, prefix + ".jpg"))]
                 }
             ]
         )

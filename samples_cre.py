@@ -2,21 +2,18 @@ import os
 import json
 import csv
 import time
-from openai import OpenAI
 import random
 import base64
 from mimetypes import guess_type
+from ollama import chat
+
+rng = random.Random(42)
 
 # ===== Config =====
-folder_path = "datasets/commercial_extracted"
-# model_list = ["qwen3-vl:32b", "gemma3:27b", "llava:13b", "llama3.2-vision:90b", "llama4:16x17b", "qwen2.5vl:72b"]
-model_list = ["qwen2.5vl:72b", "gemma3:27b", "llava:13b", "llama3.2-vision:90b", "llama4:16x17b"]
+folder_path = "/data/liyuan/datasets/retrieval/commercial_extracted"
+# model_list = ["llava:13b", "gemma3:27b", "qwen2.5vl:72b", "llama3.2-vision:90b", "llama4:16x17b"]
+model_list = ["llava:13b"]
 csv_file = "_".join([m.replace(":", "_") for m in model_list]) + "_1summary_results.csv"
-
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama"
-)
 
 # ===============================
 # ------- CACHE DICTIONARIES ----
@@ -47,20 +44,14 @@ def load_json_context(path):
     return json_cache[path]
 
 def load_image_base64(path):
-    """Cache image base64 data URL"""
-    if path not in image_cache:
-        mime, _ = guess_type(path)
-        mime = mime or "application/octet-stream"
-        with open(path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("utf-8")
-        image_cache[path] = f"data:{mime};base64,{b64}"
-    return image_cache[path]
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
 
 # ===============================
 # ------- PREPARE CSV -----------
 # ===============================
 write_header = not os.path.exists(csv_file)
-out = open(csv_file, "w", newline='', encoding="utf-8")
+out = open(csv_file, "a", newline='', encoding="utf-8")
 writer = csv.writer(out)
 
 if write_header:
@@ -74,7 +65,7 @@ prefixes = [os.path.splitext(f)[0] for f in all_files if f.endswith(".txt")]
 
 num_samples = 1000
 if len(prefixes) > num_samples:
-    prefixes = random.sample(prefixes, num_samples)
+    prefixes = rng.sample(prefixes, num_samples)
 
 print(f"Randomly selected {len(prefixes)} samples for processing.")
 
@@ -106,28 +97,31 @@ for m in model_list:
 
         try:
             prompt = (
-                "You are provided with THREE sources of information regarding a biomedical figure: "
-                "an image, a descriptive text, and contextual background. "
-                "Your goal is to synthesize all available information into a concise, single-sentence academic summary. "
-                "The summary MUST start with 'This figure' and should not exceed 200 words. "
-                "Provide the summary as a continuous string without any line breaks.\n\n"
-                f"1. Description:\n{txt_content}\n\n"
-                f"2. Context:\n{ref_text}"
+                # "You are provided with THREE sources of information regarding a biomedical figure: "
+                # "an image, a descriptive text, and contextual background. "
+                # "Your goal is to synthesize all available information into a concise, single-sentence academic summary. "
+                # "The summary MUST start with 'This figure' and should not exceed 200 words. "
+                # "Provide the summary as a continuous string without any line breaks.\n\n"
+                # f"1. Description:\n{txt_content}\n\n"
+                # f"2. Context:\n{ref_text}"
+                "can you see the image? describe it in one sentence."
             )
 
-            multimodal_content = [
-                {"type": "image_url", "image_url": {"url": img_b64}},
-                {"type": "text", "text": prompt}
-            ]
-
             start = time.perf_counter()
-            res = client.chat.completions.create(
+            res = chat(
                 model=m,
-                messages=[{"role": "user", "content": multimodal_content}]
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                        "images": [img_b64],
+                    }
+                ]
             )
             rt = round(time.perf_counter() - start, 4)
 
-            summary = res.choices[0].message.content.strip()
+            summary = res.message.content.strip()
+            summary = " ".join(summary.split())
             length = len(summary.split())
 
         except Exception as e:

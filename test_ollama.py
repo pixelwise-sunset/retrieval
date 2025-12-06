@@ -3,12 +3,12 @@ from ollama import chat
 
 for i in range(1000):
     response = chat(
-        model="gemma3:27b",
+        model="llava:13b",
         messages=[
             {
             'role': 'user',
             'content': 'can u see the image?',
-            'images': ['/workspace/retrieval/datasets/commercial_extracted/filelist_commercial_batch_14_102-PMC3647279-5-jah3-2-e000078-g6.jpg'],
+            'images': ['/home/liyuan/projects/server_code/filelist_commercial_batch_14_102-PMC3647279-5-jah3-2-e000078-g6.jpg'],
             }
         ],
     )
